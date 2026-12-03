@@ -57,19 +57,21 @@ test('snapshot import preserves rights, masks codes, rejects retries and rolls b
   const snapshot = {
     users: [{ id: 'user', email: 'user@example.test', role: 'user' }],
     campaigns: [{ id: 'campaign', slug: 'syncsonic-box-demo-ro', name: 'Test campaign' }],
-    codes: [{ id: 'code', campaign_id: 'campaign', code: 'ABC123', status: 'claimed', lifetime: true }],
+    batches: [{ id: 'batch', campaign_id: 'campaign', name: 'Test batch', quantity: 1, lifetime: true }],
+    codes: [{ id: 'code', campaign_id: 'campaign', batch_id: 'batch', code: 'ABC123', status: 'claimed', lifetime: true }],
     activations: [{ code_id: 'code', user_id: 'user', campaign_id: 'campaign', months: 0,
       created_date: '2026-10-10T12:30:00.000Z', expires_on, lifetime: true, first_in_campaign: true }],
     entitlements: [{ user_id: 'user', campaign_id: 'campaign', expires_on, lifetime: true, activation_count: 1 }],
   };
   try {
-    for (const file of ['0001_accounts_and_sessions.sql', '0002_premium.sql']) {
+    for (const file of ['0001_accounts_and_sessions.sql', '0002_premium.sql', '0007_premium_batches.sql']) {
       sql.exec(readFileSync(new URL('./migrations/' + file, import.meta.url), 'utf8'));
     }
     await assert.rejects(importSnapshot(sql, { ...snapshot, entitlements: [] }, key), /counts/);
     assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0);
     const counts = await importSnapshot(sql, snapshot, key);
-    assert.deepEqual(Object.values(counts), [1, 1, 1, 1, 1]);
+    assert.deepEqual(Object.values(counts), [1, 1, 1, 1, 1, 1, 1]);
+    assert.equal(sql.prepare("SELECT batch_id FROM premium_batch_codes WHERE code_id = 'code'").get().batch_id, 'batch');
     const code = sql.prepare('SELECT * FROM premium_codes').get();
     assert.equal(code.code_hash, await premiumCodeHash('ABC123', key));
     assert.equal(code.code_masked, '••••23');

@@ -5,8 +5,8 @@ import { premiumCodeHash } from './premium.js';
 // Import into a fresh, migrated SQLite database. Keep both inputs and the database private.
 export async function importSnapshot(db, snapshot, key) {
   if (typeof key !== 'string' || key.length < 32) throw new Error('PREMIUM_CODE_KEY is required');
-  const { users, campaigns, codes, activations, entitlements } = snapshot;
-  const groups = [users, campaigns, codes, activations, entitlements];
+  const { users, campaigns, codes, activations, entitlements, batches } = snapshot;
+  const groups = [users, campaigns, codes, activations, entitlements, ...(batches === undefined ? [] : [batches])];
   if (!groups.every(Array.isArray)) throw new Error('Snapshot is missing a collection');
 
   const mask = code => '••••' + code.slice(-2);
@@ -44,6 +44,20 @@ export async function importSnapshot(db, snapshot, key) {
     ['premium_entitlements', entitlements.map(row => [row.user_id, row.campaign_id, date(row.expires_on),
       Number(row.lifetime === true), row.activation_count ?? 0, row.last_code_masked ?? null])],
   ];
+  if (batches) {
+    const batchCampaigns = new Map(batches.map(row => [row.id, row.campaign_id]));
+    const batchCodes = codes.map(row => {
+      if (!batchCampaigns.has(row.batch_id) || batchCampaigns.get(row.batch_id) !== row.campaign_id) {
+        throw new Error('Invalid batch reference');
+      }
+      return [row.id, row.batch_id];
+    });
+    snapshots.push(
+      ['premium_batches', batches.map(row => [row.id, row.campaign_id, row.name, row.quantity, Number(row.lifetime === true),
+        JSON.stringify({ country: row.country, product: row.product, store: row.store, notes: row.notes, created_date: row.created_date })])],
+      ['premium_batch_codes', batchCodes],
+    );
+  }
 
   db.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE');
   try {
